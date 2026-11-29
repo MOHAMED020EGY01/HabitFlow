@@ -1,7 +1,9 @@
 *.iml
+.artifacts/
 .gradle/
 .kotlin/
 .idea/
+.Prompt/
 local.properties
 .DS_Store
 build/
@@ -10,3 +12,5 @@ captures/
 .cxx/
 .env
 debug.keystore
+AGENTS.md
+Doc/

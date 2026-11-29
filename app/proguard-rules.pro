@@ -6,8 +6,8 @@
 # Application
 ########################################
 
--keep class com.example.HabitApplication { *; }
--keep class com.example.MainActivity { *; }
+-keep class com.example.app.HabitApplication { *; }
+-keep class com.example.app.MainActivity { *; }
 
 ########################################
 # Android Components
@@ -24,6 +24,18 @@
 
 -keep class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver
 -keep class androidx.glance.** { *; }
+
+
+########################################
+# Glance ActionCallback (Reflection)
+########################################
+
+-keep class * extends androidx.glance.appwidget.action.ActionCallback {
+    public <init>();
+    *;
+}
+
+-keep class androidx.glance.appwidget.action.** { *; }
 
 ########################################
 # WorkManager
