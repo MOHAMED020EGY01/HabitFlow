@@ -102,6 +102,14 @@ class HabitDetailViewModel(application: Application) : AndroidViewModel(applicat
             
             // Check for instant cycle completion if this was the last day
             if (completed && dateStr == LocalDate.now().toString()) {
+                app.reminderAudioRepository.stop()
+                val details = uiState.value.habitDetails
+                if (details != null) {
+                    com.example.core.util.CelebrationHelper.triggerCelebrationOnCheckIn(details.habit, details.completedDays)
+                } else {
+                    com.example.core.event.CelebrationBus.emit(com.example.core.event.CelebrationEvent.TaskCompleted)
+                }
+
                 com.example.core.domain.usecase.HabitStatusManager.checkHabitCompletion(
                     app.applicationContext, 
                     app.repository, 

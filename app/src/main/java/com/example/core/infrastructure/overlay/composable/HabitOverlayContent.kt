@@ -51,16 +51,17 @@ fun HabitOverlayContent(
         label = "overlay_scale"
     )
 
-    Card(
-        modifier = Modifier
-            .width(cardWidth)
-            .scale(scale),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = Color(0xF21A1A2E) // 95% opacity dark background
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
-    ) {
+    com.example.core.ui.CelebrationOverlay {
+        Card(
+            modifier = Modifier
+                .width(cardWidth)
+                .scale(scale),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = Color(0xF21A1A2E) // 95% opacity dark background
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)
+        ) {
         Column {
 
             // Colored top accent bar
@@ -206,4 +207,6 @@ fun HabitOverlayContent(
         }
     }
 }
+}
+
 

@@ -172,12 +172,14 @@ class MainActivity : AppCompatActivity() {
                         }
                         val currentRoute = rawRoute ?: lastNonNullRoute.value
 
-                        AppNavigation(
-                            navController = navController,
-                            isRtl = isRtl,
-                            currentRoute = currentRoute,
-                            navBarPaddingRequired = !isNavBarHidden
-                        )
+                        com.example.core.ui.CelebrationOverlay {
+                            AppNavigation(
+                                navController = navController,
+                                isRtl = isRtl,
+                                currentRoute = currentRoute,
+                                navBarPaddingRequired = !isNavBarHidden
+                            )
+                        }
                     }
                 }
             }

@@ -15,7 +15,11 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.app.NotificationCompat
@@ -32,8 +36,11 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.example.app.HabitApplication
 import com.example.R
+import com.example.core.event.CelebrationBus
+import com.example.core.event.CelebrationEvent
 import com.example.core.infrastructure.notification.NotificationHelper
 import com.example.core.infrastructure.overlay.composable.HabitOverlayContent
+import com.example.core.ui.CelebrationOverlay
 import kotlinx.coroutines.*
 import java.time.LocalDate
 import kotlin.math.abs
@@ -47,30 +54,32 @@ class HabitOverlayService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val action = intent?.action
         val habitId    = intent?.getIntExtra("HABIT_ID", -1) ?: -1
         val habitName  = intent?.getStringExtra("HABIT_NAME")  ?: applicationContext.getString(com.example.R.string.channel_habit_reminders)
         val habitColor = intent?.getStringExtra("HABIT_COLOR") ?: "#7C4DFF"
         val habitDesc  = intent?.getStringExtra("HABIT_DESC")  ?: ""
 
-        android.util.Log.e("ReminderChain", "[HabitOverlayService] onStartCommand for '$habitName'")
+        android.util.Log.e("ReminderChain", "[HabitOverlayService] onStartCommand action: '$action' for '$habitName'")
         
-        // Call startForeground immediately to satisfy Android system requirements
         try {
             startForegroundWithNotification(habitName)
         } catch (e: Exception) {
             android.util.Log.e("ReminderChain", "[HabitOverlayService] CRITICAL: startForegroundWithNotification failed", e)
         }
 
-        serviceScope.launch {
-            val app = applicationContext as HabitApplication
-            // Fix Issue #1: Ensure app is fully initialized before accessing repository or sound engine
-            try {
-                app.ensureInitialized()
-            } catch (e: Exception) {
-                android.util.Log.e("HabitOverlay", "Initialization timed out, proceeding with risk", e)
+        if (action == ACTION_SHOW_CELEBRATION) {
+            showCelebrationOverlay(habitName)
+        } else {
+            serviceScope.launch {
+                val app = applicationContext as HabitApplication
+                try {
+                    app.ensureInitialized()
+                } catch (e: Exception) {
+                    android.util.Log.e("HabitOverlay", "Initialization timed out, proceeding with risk", e)
+                }
+                showOverlay(habitId, habitName, habitColor, habitDesc)
             }
-            
-            showOverlay(habitId, habitName, habitColor, habitDesc)
         }
 
         return START_NOT_STICKY
@@ -81,11 +90,68 @@ class HabitOverlayService : Service() {
         val notification = NotificationHelper.buildOverlayServiceNotification(this, habitName)
 
         try {
-            android.util.Log.e("ReminderChain", "[HabitOverlayService] calling startForeground(1001, ...)")
             startForeground(1001, notification)
-            android.util.Log.e("ReminderChain", "[HabitOverlayService] startForeground call completed successfully.")
         } catch (e: Exception) {
             android.util.Log.e("ReminderChain", "[HabitOverlayService] startForeground FAILED", e)
+        }
+    }
+
+    private fun showCelebrationOverlay(habitName: String) {
+        if (isOverlayAdded) dismissOverlayViewOnly()
+
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+
+        val layoutType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else
+            @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            layoutType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+
+        val activeLifecycleOwner = ServiceLifecycleOwner().apply {
+            start()
+            resume()
+        }
+        lifecycleOwner = activeLifecycleOwner
+
+        val composeView = ComposeView(applicationContext).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setViewTreeLifecycleOwner(activeLifecycleOwner)
+            setViewTreeViewModelStoreOwner(activeLifecycleOwner)
+            setViewTreeSavedStateRegistryOwner(activeLifecycleOwner)
+            setContent {
+                com.example.core.ui.theme.HabitFlowTheme(darkTheme = true) {
+                    LaunchedEffect(Unit) {
+                        CelebrationBus.emit(CelebrationEvent.HabitCompleted(habitName))
+                    }
+                    CelebrationOverlay(modifier = Modifier.fillMaxSize()) {
+                        // Floating celebration particles only
+                    }
+                }
+            }
+        }
+
+        try {
+            windowManager.addView(composeView, params)
+            overlayView = composeView
+            isOverlayAdded = true
+
+            // Auto dismiss floating confetti after 2.8 seconds
+            serviceScope.launch {
+                delay(2800)
+                dismissOverlay()
+            }
+        } catch (e: Exception) {
+            Log.e("HabitOverlay", "Failed to add celebration overlay view", e)
+            dismissOverlay()
         }
     }
 
@@ -95,9 +161,7 @@ class HabitOverlayService : Service() {
         habitColor: String,
         habitDesc: String
     ) {
-        android.util.Log.e("HabitOverlay", "[STATE] showOverlay attempt for '$habitName'. isOverlayAdded: $isOverlayAdded")
         if (isOverlayAdded) {
-            android.util.Log.w("HabitOverlay", "[STATE] Overwriting existing overlay view")
             dismissOverlayViewOnly()
         }
 
@@ -131,7 +195,6 @@ class HabitOverlayService : Service() {
         val langCode = app.currentLanguageCode
         val localizedContext = com.example.core.util.LocaleDirectionHelper.getLocalizedContext(applicationContext, langCode)
         
-        // Get a random quote for the overlay
         val quoteProvider = com.example.core.util.MotivationalQuoteProvider(localizedContext)
         val randomQuote = quoteProvider.getRandomQuote()
 
@@ -157,20 +220,40 @@ class HabitOverlayService : Service() {
                             quote      = randomQuote,
                             onDone = {
                                 app.reminderAudioRepository.stop()
-                                dismissOverlayViewOnly()
+                                com.example.core.audio.SoundEffectsManager.playApplause(applicationContext)
                                 serviceScope.launch {
-                                    val today = LocalDate.now().toString() // "yyyy-MM-dd"
-                                    android.util.Log.d("HabitWidgetPerf", "[LOG] HabitOverlayService: Log completion started. Timestamp: ${System.currentTimeMillis()}")
+                                    val habit = app.repository.getHabitById(habitId)
+                                    val completedBefore = app.repository.getCompletedDaysCount(habitId)
+                                    val today = LocalDate.now().toString()
                                     app.repository.logHabitCompletion(
                                         habitId   = habitId,
                                         date      = today,
                                         completed = true
                                     )
-                                    android.util.Log.d("HabitWidgetPerf", "[LOG] HabitOverlayService: DB write completed. Timestamp: ${System.currentTimeMillis()}")
-                                    
                                     com.example.core.infrastructure.widget.HabitWidgetSyncUpdater.updateNowForced(applicationContext)
                                     OverlayQueueManager.getInstance(applicationContext).onOverlayDismissed()
-                                    stopSelf()
+
+                                    val isFull = if (habit != null) {
+                                        val totalScheduled = habit.getScheduledDaysCount()
+                                        val projectedEnd = habit.getProjectedEndDate()
+                                        val isLastScheduledDay = projectedEnd != null && projectedEnd.isEqual(LocalDate.now())
+                                        when (habit.durationType) {
+                                            com.example.core.model.domain.HabitDurationType.OCCURRENCE -> {
+                                                val target = habit.targetOccurrenceCount ?: 1
+                                                (completedBefore + 1) >= target
+                                            }
+                                            com.example.core.model.domain.HabitDurationType.CALENDAR -> {
+                                                (totalScheduled > 0 && (completedBefore + 1) >= totalScheduled) || isLastScheduledDay
+                                            }
+                                        }
+                                    } else false
+
+                                    if (isFull) {
+                                        showCelebrationOverlay(habitName)
+                                    } else {
+                                        dismissOverlayViewOnly()
+                                        stopSelf()
+                                    }
                                 }
                             },
                             onDismiss = {
@@ -183,7 +266,6 @@ class HabitOverlayService : Service() {
             }
         }
 
-        // Drag support — lets the user reposition the card freely
         var initialX = 0
         var initialY = 0
         var initialTouchX = 0f
@@ -220,11 +302,9 @@ class HabitOverlayService : Service() {
         }
 
         try {
-            android.util.Log.e("ReminderChain", "[HabitOverlayService] showOverlay: adding view to windowManager")
             windowManager.addView(composeView, params)
             overlayView = composeView
             isOverlayAdded = true
-            android.util.Log.e("ReminderChain", "[HabitOverlayService] showOverlay: view added successfully")
         } catch (e: Exception) {
             Log.e("ReminderChain", "[HabitOverlayService] showOverlay: Failed to add overlay view", e)
             activeLifecycleOwner.stop()
@@ -234,12 +314,10 @@ class HabitOverlayService : Service() {
     }
 
     private fun dismissOverlayViewOnly() {
-        android.util.Log.e("HabitOverlay", "[STATE] dismissOverlayViewOnly. isOverlayAdded: $isOverlayAdded")
         if (!isOverlayAdded) return
         try {
             (overlayView as? ComposeView)?.disposeComposition()
             overlayView?.let { windowManager.removeView(it) }
-            android.util.Log.e("HabitOverlay", "[STATE] View successfully removed from WindowManager")
         } catch (e: Exception) {
             Log.w("HabitOverlay", "[STATE] Error removing view from WindowManager", e)
         } finally {
@@ -247,12 +325,10 @@ class HabitOverlayService : Service() {
             isOverlayAdded = false
             lifecycleOwner?.stop()
             lifecycleOwner = null
-            android.util.Log.e("HabitOverlay", "[STATE] Local state reset: isOverlayAdded = false")
         }
     }
 
     private fun dismissOverlay() {
-        android.util.Log.e("HabitOverlay", "[STATE] dismissOverlay (total). Calling dismissOverlayViewOnly + queue callback")
         dismissOverlayViewOnly()
         OverlayQueueManager.getInstance(applicationContext).onOverlayDismissed()
         stopSelf()
@@ -266,6 +342,26 @@ class HabitOverlayService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_SHOW_CELEBRATION = "com.example.action.SHOW_CELEBRATION"
+
+        fun showCelebration(context: Context, habitName: String) {
+            try {
+                val intent = Intent(context, HabitOverlayService::class.java).apply {
+                    action = ACTION_SHOW_CELEBRATION
+                    putExtra("HABIT_NAME", habitName)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
 }
 
 private class ServiceLifecycleOwner : LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {

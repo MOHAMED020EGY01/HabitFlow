@@ -35,11 +35,30 @@ class MarkHabitDoneAction : ActionCallback {
             return
         }
 
-        // 1. Direct DB write (awaited)
+        // 1. Direct DB write (awaited) & Instant Celebration
         val repository = HabitWidgetRepository(app.repository)
+        var isFullCompletion = false
         withContext(Dispatchers.IO) {
+            val completedBefore = app.repository.getCompletedDaysCount(habitId)
             repository.markHabitDoneToday(habitId)
             
+            // Play applause sound instantly on home screen
+            com.example.core.audio.SoundEffectsManager.playApplause(context.applicationContext)
+            
+            // Check full completion state
+            val totalScheduled = habit.getScheduledDaysCount()
+            val projectedEnd = habit.getProjectedEndDate()
+            val isLastScheduledDay = projectedEnd != null && projectedEnd.isEqual(java.time.LocalDate.now())
+            isFullCompletion = when (habit.durationType) {
+                com.example.core.model.domain.HabitDurationType.OCCURRENCE -> {
+                    val target = habit.targetOccurrenceCount ?: 1
+                    (completedBefore + 1) >= target
+                }
+                com.example.core.model.domain.HabitDurationType.CALENDAR -> {
+                    (totalScheduled > 0 && (completedBefore + 1) >= totalScheduled) || isLastScheduledDay
+                }
+            }
+
             // Stop active reminder sound if any
             app.reminderAudioRepository.stop()
             
@@ -51,6 +70,19 @@ class MarkHabitDoneAction : ActionCallback {
             )
         }
         android.util.Log.d("HabitWidgetPerf", "[LOG] MarkHabitDoneAction DB write completed. Timestamp: ${System.currentTimeMillis()}")
+
+        // Launch transparent confetti overlay activity over home screen on full habit completion
+        if (isFullCompletion) {
+            try {
+                val intent = android.content.Intent(context, com.example.core.ui.CelebrationActivity::class.java).apply {
+                    flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION
+                    putExtra(com.example.core.ui.CelebrationActivity.EXTRA_HABIT_NAME, habit.name)
+                }
+                context.startActivity(intent)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
 
         // 2. Direct widget update (Bypassing Glance locking mechanism)
         try {

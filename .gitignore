@@ -12,3 +12,5 @@ captures/
 .cxx/
 .env
 debug.keystore
+AGENTS.md
+Doc/

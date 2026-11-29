@@ -150,6 +150,20 @@ class AllHabitsViewModel(application: Application) : AndroidViewModel(applicatio
             val todayStr = LocalDate.now().toString()
             android.util.Log.d("HabitWidgetSync", "[LOG] AllHabitsViewModel: Preparing to toggle log for habit $habitId. Timestamp: ${System.currentTimeMillis()}")
             app.repository.toggleLogForDate(habitId, todayStr, completed)
+            if (completed) {
+                app.reminderAudioRepository.stop()
+                val item = uiState.value.habitsWithProgress.find { it.habit.id == habitId }
+                if (item != null) {
+                    com.example.core.util.CelebrationHelper.triggerCelebrationOnCheckIn(item.habit, item.completedDays)
+                } else {
+                    com.example.core.event.CelebrationBus.emit(com.example.core.event.CelebrationEvent.TaskCompleted)
+                }
+                com.example.core.domain.usecase.HabitStatusManager.checkHabitCompletion(
+                    app.applicationContext,
+                    app.repository,
+                    habitId
+                )
+            }
             android.util.Log.d("HabitWidgetSync", "[LOG] AllHabitsViewModel: DB write completed (toggleLog). Timestamp: ${System.currentTimeMillis()}")
             com.example.core.infrastructure.widget.HabitWidgetSyncUpdater.updateNowForced(app.applicationContext)
         }

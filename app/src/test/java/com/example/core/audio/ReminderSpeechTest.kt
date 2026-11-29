@@ -26,37 +26,42 @@ class ReminderSpeechTest {
         
         // Mock Log
         mockkStatic(android.util.Log::class)
-        every { android.util.Log.d(any(), any()) } returns 0
-        every { android.util.Log.e(any(), any()) } returns 0
-        every { android.util.Log.e(any(), any(), any()) } returns 0
-        every { android.util.Log.w(any(), any()) } returns 0
+        every { android.util.Log.d(any<String>(), any<String>()) } returns 0
+        every { android.util.Log.e(any<String>(), any<String>()) } returns 0
+        every { android.util.Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
+        every { android.util.Log.w(any<String>(), any<String>()) } returns 0
 
         // Mock Looper and Handler
         mockkStatic(Looper::class)
         val looper = mockk<Looper>()
         every { Looper.getMainLooper() } returns looper
+        every { Looper.myLooper() } returns looper
         
         mockkConstructor(Handler::class)
-        every { anyConstructed<Handler>().post(any()) } answers {
-            (args[0] as Runnable).run()
+        every { anyConstructed<Handler>().post(any<Runnable>()) } answers {
+            firstArg<Runnable>().run()
             true
         }
-        every { anyConstructed<Handler>().postDelayed(any(), any()) } answers {
+        every { anyConstructed<Handler>().postDelayed(any<Runnable>(), any()) } answers {
+            firstArg<Runnable>().run()
             true
         }
-        every { anyConstructed<Handler>().removeCallbacks(any<Runnable>()) } returns Unit
+        every { anyConstructed<Handler>().removeCallbacks(any<Runnable>()) } just Runs
 
         // Mock Context.getSystemService
+        every { context.applicationContext } returns context
         every { context.getSystemService(Context.AUDIO_SERVICE) } returns audioManager
         every { audioManager.requestAudioFocus(any()) } returns AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         every { audioManager.abandonAudioFocusRequest(any()) } returns AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        every { audioManager.abandonAudioFocus(any()) } returns AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         
         // Mock the TextToSpeech constructor
         mockkConstructor(TextToSpeech::class)
+        every { anyConstructed<TextToSpeech>().defaultEngine } returns "com.google.android.tts"
         every { anyConstructed<TextToSpeech>().setLanguage(any()) } returns TextToSpeech.LANG_AVAILABLE
         every { anyConstructed<TextToSpeech>().setPitch(any()) } returns TextToSpeech.SUCCESS
         every { anyConstructed<TextToSpeech>().setSpeechRate(any()) } returns TextToSpeech.SUCCESS
-        every { anyConstructed<TextToSpeech>().setOnUtteranceProgressListener(any()) } returns Unit
+        every { anyConstructed<TextToSpeech>().setOnUtteranceProgressListener(any()) } returns TextToSpeech.SUCCESS
         every { anyConstructed<TextToSpeech>().speak(any(), any(), any(), any()) } returns TextToSpeech.SUCCESS
         every { anyConstructed<TextToSpeech>().stop() } returns TextToSpeech.SUCCESS
         every { anyConstructed<TextToSpeech>().shutdown() } just Runs

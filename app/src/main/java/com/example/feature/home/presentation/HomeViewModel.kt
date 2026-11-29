@@ -168,10 +168,18 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             app.repository.toggleLogForDate(habitId, todayStr, completed)
             StreakCalculator.invalidateCache(habitId)
             
-            // Check for instant cycle completion if this was the last day
             if (completed) {
                 // Stop active reminder sound if any
                 app.reminderAudioRepository.stop()
+
+                if (habitItem != null) {
+                    com.example.core.util.CelebrationHelper.triggerCelebrationOnCheckIn(
+                        habitItem.habit,
+                        habitItem.completedDays
+                    )
+                } else {
+                    com.example.core.event.CelebrationBus.emit(com.example.core.event.CelebrationEvent.TaskCompleted)
+                }
 
                 com.example.core.domain.usecase.HabitStatusManager.checkHabitCompletion(
                     app.applicationContext, 
